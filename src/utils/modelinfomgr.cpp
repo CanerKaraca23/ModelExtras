@@ -233,7 +233,7 @@ void ModelInfoMgr::Init() {
         continue;
       }
 
-      if (pVeh->m_nVehicleSubClass == VEHICLE_BMX || pVeh->m_nVehicleSubClass == VEHICLE_BOAT || pVeh->m_nVehicleSubClass == VEHICLE_TRAILER) {
+      if (pVeh->m_nVehicleSubClass == VEHICLE_BMX || pVeh->m_nVehicleSubClass == VEHICLE_TRAILER) {
         continue;
       }
 
