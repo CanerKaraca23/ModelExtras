@@ -1426,7 +1426,7 @@ void Sirens::ProcessPointLights(CVehicle *pVeh)
 		return;
 	}
 
-	pVeh->UpdateRwFrame();
+	CarUtil::SyncRwFrame(pVeh);
 
 	if (modelData.contains(pVeh->m_nModelIndex))
 	{
