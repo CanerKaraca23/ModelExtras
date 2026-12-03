@@ -167,6 +167,8 @@ void BackFireEffect::BackFireSingle(CVehicle *pVeh, bool bPlaySound, bool bHighI
         FxSystem_c *pFx = g_fxMan.CreateFxSystem(const_cast<char *>("gunflash"), &localMat, pVehMat, true);
         if (pFx)
         {
+            // Keep particles in parent-local space so they stay anchored to the moving exhaust pipes
+            pFx->SetLocalParticles(true);
             pFx->SetRateMult(bHighIntensity
                 ? CGeneral::GetRandomNumberInRange(0.70f, 0.90f)
                 : CGeneral::GetRandomNumberInRange(0.20f, 0.35f));

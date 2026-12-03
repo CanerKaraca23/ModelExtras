@@ -124,6 +124,14 @@ CRGBA Carcols::ResolveSlotColor(CVehicle *pVeh, int slot, uint8_t curIdx, bool h
         auto &data = m_VehData.Get(pVeh);
         EnsureInitialized(pVeh, data);
 
+        // Once a slot's committed vanilla color changes (purchase, Pay 'n' Spray, trainer, script),
+        // clear its custom mask bit permanently so repainting back to baseSlot later won't snap back
+        // to the old custom color. Preview-only changes only alter ms_currentCol (curIdx).
+        if (GetVehicleVanillaSlots(pVeh)[slot] != data.baseSlot[slot])
+        {
+            data.customMask &= static_cast<uint8_t>(~(1u << slot));
+        }
+
         // Preserve vanilla white base tint on slot 0 when a vehicle paintjob remap is active (unless set via API),
         // and release any slot whose vanilla color index changed (mod shop preview/buy, Pay 'n' Spray, trainer).
         const bool blockedByRemap = (slot == 0 && hasRemapTex && !data.explicitOverride);
