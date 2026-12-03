@@ -162,13 +162,16 @@ void BackFireEffect::BackFireSingle(CVehicle *pVeh, bool bPlaySound, bool bHighI
 
     if (exhaustMatrices.empty()) return;
 
+    // Use pRootFrame->modelling (synced by CWorld::Process before g_fx.Update) instead of
+    // ltm which stays 1 frame behind, and avoid SetLocalParticles(true) because GTA SA does
+    // not transform particle velocity in local mode for velocity-aligned gunflash sprites.
+    RwMatrix *pParentMat = (pVeh->m_nVehicleSubClass == VEHICLE_BOAT) ? pVehMat : &pRootFrame->modelling;
+
     for (RwMatrix &localMat : exhaustMatrices)
     {
-        FxSystem_c *pFx = g_fxMan.CreateFxSystem(const_cast<char *>("gunflash"), &localMat, pVehMat, true);
+        FxSystem_c *pFx = g_fxMan.CreateFxSystem(const_cast<char *>("gunflash"), &localMat, pParentMat, true);
         if (pFx)
         {
-            // Keep particles in parent-local space so they stay anchored to the moving exhaust pipes
-            pFx->SetLocalParticles(true);
             pFx->SetRateMult(bHighIntensity
                 ? CGeneral::GetRandomNumberInRange(0.70f, 0.90f)
                 : CGeneral::GetRandomNumberInRange(0.20f, 0.35f));
