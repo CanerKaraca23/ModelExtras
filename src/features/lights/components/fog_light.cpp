@@ -29,7 +29,8 @@ bool FogLightComponent::TryRegisterDummy(CVehicle* pVeh, RwFrame* pFrame, const 
         c.shadow.render = false;
         c.shadow.texture = "foglight";
         c.shadow.size = 1.0f;
-        c.corona.color = c.shadow.color = {255, 242, 225, static_cast<unsigned char>(LightsConfig::Get().gGlobalCoronaIntensity)};
+        c.corona.color = {255, 242, 225, static_cast<unsigned char>(LightsConfig::Get().gGlobalCoronaIntensity)};
+        c.shadow.color = {255, 242, 225, static_cast<unsigned char>(LightsConfig::Get().gGlobalShadowIntensity)};
         c.corona.lightingType = eLightingMode::Directional;
         data.dummies[c.lightType].push_back(VehicleDummy(c));
         return true;

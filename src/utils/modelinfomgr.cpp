@@ -16,6 +16,7 @@
 #include "features/dirtfx.h"
 #include "features/plate.h"
 #include "features/remap.h"
+#include "features/sirens.h"
 #include "features/lights/manager.h"
 #include "defines.h"
 #include "utils/meevents.h"
@@ -447,12 +448,13 @@ RpMaterial *ModelInfoMgr::SetEditableMaterialsCB(RpMaterial *material,
     vData.m_MatAvail[iLightIndex] = true;
 
     float factor = 1.0f;
+    int sirenIdx = -1;
     if (iLightIndex == eMaterialType::SirenLight) {
-      int idx = GetSirenIndex(pCurVeh, material);
-      if (idx >= 0 && idx < static_cast<int>(MAX_LIGHTS)) {
-        lightOn = vData.m_SirenStatus[idx];
-        if (vData.m_SirenFactor[idx] > 0.0001f) {
-          factor = vData.m_SirenFactor[idx];
+      sirenIdx = GetSirenIndex(pCurVeh, material);
+      if (sirenIdx >= 0 && sirenIdx < static_cast<int>(MAX_LIGHTS)) {
+        lightOn = vData.m_SirenStatus[sirenIdx];
+        if (vData.m_SirenFactor[sirenIdx] > 0.0001f) {
+          factor = vData.m_SirenFactor[sirenIdx];
         }
       }
     } else if (iLightIndex == eMaterialType::StrobeLight) {
@@ -486,6 +488,9 @@ RpMaterial *ModelInfoMgr::SetEditableMaterialsCB(RpMaterial *material,
       pColor->red   = static_cast<RwUInt8>(std::clamp(offR + (matCol.on.r - offR) * factor, 0.0f, 255.0f));
       pColor->green = static_cast<RwUInt8>(std::clamp(offG + (matCol.on.g - offG) * factor, 0.0f, 255.0f));
       pColor->blue  = static_cast<RwUInt8>(std::clamp(offB + (matCol.on.b - offB) * factor, 0.0f, 255.0f));
+      if (iLightIndex == eMaterialType::SirenLight && Sirens::IsSirenMaterialTransparent(pCurVeh, sirenIdx)) {
+        pColor->alpha = 255;
+      }
       m_RestoreEntries.push_back({&material->texture, material->texture});
 
       if (material->texture) {

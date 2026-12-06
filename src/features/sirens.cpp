@@ -6,6 +6,7 @@
 #include <rpworld.h>
 #include <CPointLights.h>
 #include "defines.h"
+#include "core/fileconverter.h"
 #include "lights/lights.h"
 #include "utils/audiomgr.h"
 #include "utils/util.h"
@@ -329,33 +330,22 @@ VehicleSirenMaterial::VehicleSirenMaterial(std::string_view state, int material,
 					continue;
 				}
 
+				if (!value[0].is_number())
+				{
+					LOG_VERBOSE("[Sirens] Model {} siren configuration exception! State '{}' material {}, colors delay is not a number!", Sirens::CurrentModel, state, material);
+					continue;
+				}
+
 				uint64_t time = value[0];
 
-				RwRGBA color;
-
-				if (value[1].is_string() && VehicleSirenData::ReferenceColors.contains(value[1]))
-					value[1] = VehicleSirenData::ReferenceColors[value[1]];
-
-				if (value[1].is_object())
+				if (auto parsedColor = ParseSirenColorHelper(value[1]))
 				{
-					if (value[1].contains("red"))
-						color.red = value[1]["red"];
-
-					if (value[1].contains("green"))
-						color.green = value[1]["green"];
-
-					if (value[1].contains("blue"))
-						color.blue = value[1]["blue"];
-
-					if (value[1].contains("alpha"))
-						color.alpha = value[1]["alpha"];
-
+					RwRGBA color{ parsedColor->r, parsedColor->g, parsedColor->b, parsedColor->a };
 					Colors.push_back(std::make_pair(time, color));
-
 					ColorTotal += time;
 				}
 				else
-					LOG_VERBOSE("[Sirens] Model {} siren configuration exception! State '{}' material {}, colors array property does not contain an array!", Sirens::CurrentModel, state, material);
+					LOG_VERBOSE("[Sirens] Model {} siren configuration exception! State '{}' material {}, colors array property does not contain a valid color!", Sirens::CurrentModel, state, material);
 			}
 		}
 		else
@@ -482,7 +472,11 @@ VehicleSirenMaterial::VehicleSirenMaterial(std::string_view state, int material,
 			{
 				if (json["shadow"]["type"].is_string())
 				{
-					Shadow.Type = json["shadow"]["type"];
+					Shadow.Type = NormalizeShadowTypeName(json["shadow"]["type"].get<std::string>());
+				}
+				else if (json["shadow"]["type"].is_number())
+				{
+					Shadow.Type = GetShadowTypeName(json["shadow"]["type"].get<int>());
 				}
 				else
 				{
@@ -532,12 +526,18 @@ VehicleSirenMaterial::VehicleSirenMaterial(std::string_view state, int material,
 			LOG_VERBOSE("[Sirens] Model {} siren configuration exception! State '{}' material {}, inertia property is not an acceptable number!", Sirens::CurrentModel, state, material);
 	}
 
-	if (json.contains("imvehft"))
+	for (const char *ivfKey : {"imvehft", "ImVehFt"})
 	{
-		if (json["imvehft"].is_boolean() || json["imvehft"].is_number())
-			ImVehFt = json["imvehft"];
-		else
-			LOG_VERBOSE("[Sirens] Model {} siren configuration exception! State '{}' material {}, ImVehFt property is not a boolean or number!", Sirens::CurrentModel, state, material);
+		if (json.contains(ivfKey))
+		{
+			if (json[ivfKey].is_boolean())
+				ImVehFt = json[ivfKey].get<bool>();
+			else if (json[ivfKey].is_number())
+				ImVehFt = (json[ivfKey].get<int>() != 0);
+			else
+				LOG_VERBOSE("[Sirens] Model {} siren configuration exception! State '{}' material {}, ImVehFt property is not a boolean or number!", Sirens::CurrentModel, state, material);
+			break;
+		}
 	}
 
 	Validate = Type != eLightingMode::Rotator || Rotator != nullptr;
@@ -695,8 +695,64 @@ void Sirens::Parse(const nlohmann::json &data, int model)
 			modelData.erase(it);
 		}
 
-		auto *pNewData = new VehicleSirenData(data["sirens"]);
-		pNewData->isImVehFtSiren = data["sirens"].contains("imvehft") && data["sirens"]["imvehft"];
+		const auto &sirensJson = data["sirens"];
+		auto *pNewData = new VehicleSirenData(sirensJson);
+
+		bool rootImVehFt = false;
+		for (const char *ivfKey : {"imvehft", "ImVehFt"})
+		{
+			if (sirensJson.contains(ivfKey))
+			{
+				if (sirensJson[ivfKey].is_boolean())
+					rootImVehFt = sirensJson[ivfKey].get<bool>();
+				else if (sirensJson[ivfKey].is_number())
+					rootImVehFt = (sirensJson[ivfKey].get<int>() != 0);
+				break;
+			}
+		}
+
+		bool anyMatImVehFt = false;
+		for (auto *st : pNewData->States)
+		{
+			for (const auto &[k, mat] : st->Materials)
+			{
+				if (mat && mat->ImVehFt)
+				{
+					anyMatImVehFt = true;
+					break;
+				}
+			}
+			if (anyMatImVehFt) break;
+		}
+
+		pNewData->isImVehFtSiren = rootImVehFt || anyMatImVehFt;
+		if (!rootImVehFt && anyMatImVehFt)
+		{
+			// AVS configs with per-material ImVehFt use IVF RGB-slot indices (240..255); map to 1..16 so light_em<id> and red-channel encoding match.
+			for (auto *st : pNewData->States)
+			{
+				bool hasHighKey = false;
+				bool hasLowKey = false;
+				for (const auto &[k, mat] : st->Materials)
+				{
+					if (k >= 240 && k <= 255) hasHighKey = true;
+					if (k >= 1 && k <= 16) hasLowKey = true;
+				}
+				if (hasHighKey && !hasLowKey)
+				{
+					std::map<int, VehicleSirenMaterial *> remapped;
+					for (auto &[k, mat] : st->Materials)
+					{
+						int newKey = (k >= 240 && k <= 255) ? (256 - k) : k;
+						if (!remapped.contains(newKey))
+							remapped[newKey] = mat;
+						else
+							delete mat;
+					}
+					st->Materials = std::move(remapped);
+				}
+			}
+		}
 
 		if (!pNewData->Validate)
 		{
@@ -815,6 +871,32 @@ void __fastcall Sirens::hkServiceHornOrSiren(CAEVehicleAudioEntity* pThis, void*
 	reinterpret_cast<void(__thiscall*)(CAEVehicleAudioEntity*, bool, bool, bool, cVehicleParams*)>(0x4F99D0)(pThis, bHorn, bSiren, bAlarm, pParams);
 }
 
+bool Sirens::IsSirenMaterialTransparent(CVehicle *pVeh, int matIdx)
+{
+	if (!m_bEnabled || !pVeh || matIdx < 0)
+	{
+		return false;
+	}
+	auto it = modelData.find(pVeh->m_nModelIndex);
+	if (it == modelData.end() || !it->second)
+	{
+		return false;
+	}
+	auto &data = m_VehData.Get(pVeh);
+	int curState = data.GetCurrentState();
+	if (curState < 0 || static_cast<size_t>(curState) >= it->second->States.size())
+	{
+		return false;
+	}
+	const auto *state = it->second->States[curState];
+	if (!state)
+	{
+		return false;
+	}
+	auto mIt = state->Materials.find(matIdx);
+	return (mIt != state->Materials.end() && mIt->second && mIt->second->Diffuse.Transparent);
+}
+
 static float CalculateRotatorAngle(const VehicleSirenMaterial *material, uint64_t time);
 
 void Sirens::Init()
@@ -877,10 +959,14 @@ void Sirens::Init()
 				if (curState >= 0 && static_cast<size_t>(curState) < modelData[pVeh->m_nModelIndex]->States.size()) {
 					auto& state = modelData[pVeh->m_nModelIndex]->States[curState];
 					if (state->Materials.contains(matIdx)) {
-						CRGBA onCol = state->Materials[matIdx]->Color;
-						CRGBA offCol = state->Materials[matIdx]->ColorOff.value_or(
-							modelData[pVeh->m_nModelIndex]->isImVehFtSiren ? state->Materials[matIdx]->Color : DEFAULT_MAT_COL
-						);
+						const auto *matCfg = state->Materials[matIdx];
+						if (modelData[pVeh->m_nModelIndex]->isImVehFtSiren) {
+							CRGBA onCol = matCfg->Color;
+							CRGBA offCol = matCfg->ColorOff.value_or(matCfg->Color);
+							return MatStateColor{onCol, offCol};
+						}
+						CRGBA onCol = matCfg->Diffuse.Color ? matCfg->Color : DEFAULT_MAT_COL;
+						CRGBA offCol = matCfg->ColorOff.value_or(DEFAULT_MAT_COL);
 						return MatStateColor{onCol, offCol};
 					}
 				}
@@ -1044,7 +1130,9 @@ void Sirens::Init()
 				if (data.m_nSirenStream)
 				{
 					AudioMgr::StopLoopStream(data.m_nSirenStream);
+					data.m_nSirenStream = 0;
 					data.m_nActiveSirenSoundState = -1;
+					data.m_ActiveSirenSoundPath.clear();
 					data.m_bPlayingCustomSiren = false;
 				}
 				continue;
@@ -1076,7 +1164,7 @@ void Sirens::Init()
 
 			if (!soundPath.empty())
 			{
-				if (data.m_nActiveSirenSoundState != curSoundMode || !data.m_nSirenStream)
+				if (data.m_nActiveSirenSoundState != curSoundMode || data.m_ActiveSirenSoundPath != soundPath || !data.m_nSirenStream)
 				{
 					if (data.m_nSirenStream)
 					{
@@ -1084,6 +1172,7 @@ void Sirens::Init()
 					}
 					data.m_nSirenStream = AudioMgr::PlayLoopStream(soundPath, pVeh->GetPosition(), 1.0f, 120.0f);
 					data.m_nActiveSirenSoundState = curSoundMode;
+					data.m_ActiveSirenSoundPath = soundPath;
 					data.m_bPlayingCustomSiren = (data.m_nSirenStream != 0);
 				}
 				else if (data.m_nSirenStream)
@@ -1096,7 +1185,9 @@ void Sirens::Init()
 				if (data.m_nSirenStream)
 				{
 					AudioMgr::StopLoopStream(data.m_nSirenStream);
+					data.m_nSirenStream = 0;
 					data.m_nActiveSirenSoundState = -1;
+					data.m_ActiveSirenSoundPath.clear();
 					data.m_bPlayingCustomSiren = false;
 				}
 			}
@@ -1105,7 +1196,7 @@ void Sirens::Init()
 
 	ModelInfoMgr::RegisterRender([](CVehicle *vehicle)
 	{
-		if (!m_bEnabled || !vehicle || vehicle->m_fHealth <= 0.0f) {
+		if (!m_bEnabled || !vehicle) {
 			return;
 		}
 
@@ -1118,7 +1209,6 @@ void Sirens::Init()
 		auto &data = m_VehData.Get(vehicle);
 		data.vehicle = vehicle;
 
-		bool sirenState = data.GetSirenState();
 		for (auto *dummy : data.ActiveRotators) {
 			if (dummy) {
 				dummy->ResetAngle();
@@ -1126,6 +1216,11 @@ void Sirens::Init()
 		}
 		data.ActiveRotators.clear();
 
+		if (vehicle->m_fHealth <= 0.0f) {
+			return;
+		}
+
+		bool sirenState = data.GetSirenState();
 		uint64_t time = static_cast<uint64_t>(CTimer::m_snTimeInMilliseconds);
 		int curState = data.GetCurrentState();
 		if (curState < 0 || static_cast<size_t>(curState) >= modelData[model]->States.size()) {
@@ -1143,6 +1238,9 @@ void Sirens::Init()
 				mat.second->ColorTime = time;
 				mat.second->PatternTime = time;
 				mat.second->InertiaMultiplier = 1.0f;
+				if (mat.second->Rotator) {
+					mat.second->Rotator->TimeElapse = time;
+				}
 			}
 		}
 		else if (data.SirenState == true && sirenState == false) {
@@ -1161,9 +1259,13 @@ void Sirens::Init()
 		}
 
 		for (auto& mat : state->Materials) {
+			if (mat.second->Type == eLightingMode::Rotator && mat.second->Rotator && mat.second->Rotator->TimeElapse == 0) {
+				mat.second->Rotator->TimeElapse = time;
+			}
+
 			if (mat.second->Delay != 0) {
 				if (time - data.Delay < mat.second->Delay) {
-					if (mat.second->Type == eLightingMode::Rotator) {
+					if (mat.second->Type == eLightingMode::Rotator && mat.second->Rotator) {
 						if ((time - mat.second->Rotator->TimeElapse) > mat.second->Rotator->Time) {
 							mat.second->Rotator->TimeElapse = time;
 
@@ -1203,7 +1305,8 @@ void Sirens::Init()
 					}
 				}
 			}
-			else if (mat.second->Type == eLightingMode::Rotator) {
+
+			if (mat.second->Type == eLightingMode::Rotator && mat.second->Rotator) {
 				uint64_t elapsed = time - mat.second->Rotator->TimeElapse;
 				if (elapsed > mat.second->Rotator->Time) {
 					mat.second->Rotator->TimeElapse = time;
@@ -1233,8 +1336,7 @@ void Sirens::Init()
 			if (mat.second->PatternTotal != 0 && mat.second->Inertia > 0.0001f) {
 				float currentTime = static_cast<float>(time - mat.second->PatternTime);
 				float patternTotalTime = static_cast<float>(mat.second->Pattern[mat.second->PatternCount]);
-				float inertiaFactor = (mat.second->Inertia <= 1.0f) ? mat.second->Inertia : (mat.second->Inertia <= 100.0f ? (mat.second->Inertia / 100.0f) : 1.0f);
-				inertiaFactor = std::clamp(inertiaFactor, 0.0f, 1.0f);
+				float inertiaFactor = std::clamp(mat.second->Inertia, 0.0f, 1.0f);
 
 				float changeTime = (patternTotalTime / 2.0f) * inertiaFactor;
 				mat.second->InertiaMultiplier = 1.0f;
@@ -1355,7 +1457,11 @@ static float CalculateRotatorAngle(const VehicleSirenMaterial *material, uint64_
 
 	if (material->Rotator->Direction == 0) // clockwise
 	{
-		angle = 360.0f - angle;
+		angle = 360.0f - (rotAngle + material->Rotator->Offset);
+	}
+	else if (material->Rotator->Direction == 1) // counter-clockwise
+	{
+		angle = rotAngle + material->Rotator->Offset;
 	}
 	else if (material->Rotator->Direction == 2) // switch (forward sweep)
 	{

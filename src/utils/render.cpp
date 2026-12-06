@@ -212,7 +212,7 @@ float RenderUtil::GetLightShadowDistance()
 void RenderUtil::RegisterCorona(CEntity *pEntity, int coronaID, CVector pos, CRGBA col, float size, float coronaDistMul, eCoronaType coronaType, float nearClip)
 {
     EnsureConfigLoaded();
-    if (!gbLightCoronas || coronaType < 0 || coronaType >= CORONATYPE_NONE)
+    if (!gbLightCoronas || size <= 0.0f || coronaType < 0 || coronaType >= CORONATYPE_NONE)
     {
         return;
     }
@@ -521,7 +521,7 @@ void RenderUtil::RegisterPointLight(const DummyConfig *pConfig, CRGBA col, float
 
 void RenderUtil::RegisterCoronaDirectional(const DummyConfig *pConfig, float angle, float radius, float szMul, bool inversed, float coronaDistMul)
 {
-    if (!pConfig || !pConfig->pVeh || !pConfig->frame || radius <= 0.0f)
+    if (!pConfig || !pConfig->pVeh || !pConfig->frame || radius <= 0.0f || pConfig->corona.size <= 0.0f || szMul <= 0.0f)
     {
         return;
     }
