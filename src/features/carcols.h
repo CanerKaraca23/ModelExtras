@@ -36,6 +36,7 @@ private:
 
     static void EnsureInitialized(CVehicle *pVeh, CarcolsData &data);
     static CRGBA ResolveSlotColor(CVehicle *pVeh, int slot, uint8_t curIdx, bool hasRemapTex);
+    static void OnRespray(CVehicle *pVeh);
 
 protected:
     void Init() override;

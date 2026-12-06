@@ -1,5 +1,6 @@
 #include "pch.h"
 #include "utils/datamgr.h"
+#include "utils/meevents.h"
 #include "carcols.h"
 #include "core/colors.h"
 #include <CGeneral.h>
@@ -143,6 +144,22 @@ CRGBA Carcols::ResolveSlotColor(CVehicle *pVeh, int slot, uint8_t curIdx, bool h
     return GetVanillaColor(curIdx);
 }
 
+void Carcols::OnRespray(CVehicle *pVeh)
+{
+    if (!pVeh || !m_bEnabled)
+    {
+        return;
+    }
+
+    auto &data = m_VehData.Get(pVeh);
+    data.initialized = true;
+    data.boundModel = pVeh->m_nModelIndex;
+    data.variationIdx = -1;
+    data.explicitOverride = false;
+    data.customMask = 0;
+    data.baseSlot = GetVehicleVanillaSlots(pVeh);
+}
+
 void Carcols::ReloadConfig()
 {
     const bool previous = m_bActive;
@@ -185,6 +202,7 @@ void Carcols::ClearConfigs()
 void Carcols::Init()
 {
     ReloadConfig();
+    MEEvents::vehResprayEvent.after += OnRespray;
     DataMgr::RegisterListener("carcols", [](int model, const nlohmann::json &data) {
         Carcols::Parse(data, model);
     });
