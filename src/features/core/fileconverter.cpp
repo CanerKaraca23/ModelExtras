@@ -149,9 +149,20 @@ bool Parse_EmlToMemory(std::istream &infile, nlohmann::json &jsonData, int &outM
     std::string line;
     int model = -1;
 
+    auto trimLine = [](std::string &s) {
+        const size_t first = s.find_first_not_of(" \t\r\n");
+        if (first == std::string::npos) {
+            s.clear();
+            return;
+        }
+        const size_t last = s.find_last_not_of(" \t\r\n");
+        s = s.substr(first, last - first + 1);
+    };
+
     while (std::getline(infile, line))
     {
-        if (line.empty() || line[0] == '#')
+        trimLine(line);
+        if (line.empty() || line[0] == '#' || line[0] == ';')
             continue;
         std::istringstream iss(line);
         if (!(iss >> model))
@@ -174,7 +185,8 @@ bool Parse_EmlToMemory(std::istream &infile, nlohmann::json &jsonData, int &outM
 
     while (std::getline(infile, line))
     {
-        if (line.empty() || line[0] == '#')
+        trimLine(line);
+        if (line.empty() || line[0] == '#' || line[0] == ';')
             continue;
 
         std::istringstream iss(line);
@@ -232,7 +244,7 @@ bool Parse_EmlToMemory(std::istream &infile, nlohmann::json &jsonData, int &outM
         state["color"] = {{"red", red}, {"green", green}, {"blue", blue}, {"alpha", alpha}};
         state["state"] = starting;
         state["pattern"] = pattern;
-        state["shadow"]["angleoffset"] = type == 1 ? 180.0f : 0.0f;
+        state["shadow"]["angleoffset"] = 0.0f;
         state["shadow"]["size"] = shadow / 1.5f;
         state["inertia"] = flash / 100.0f;
         state["shadow"]["type"] = (type == 2 || type == 4) ? "pointlight" : "round";

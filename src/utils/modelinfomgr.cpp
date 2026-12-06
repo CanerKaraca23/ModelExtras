@@ -273,6 +273,7 @@ void ModelInfoMgr::ResetVehicle(CVehicle *pVeh) {
   auto &data = m_VehData.Get(pVeh);
   data.nFrameCount = 0;
   data.pLastClump = nullptr;
+  data.m_MatAvail.fill(false);
   data.m_MatStatus.fill(false);
   data.m_SirenStatus.fill(false);
   data.m_SirenFactor.fill(0.0f);
@@ -340,7 +341,7 @@ void ModelInfoMgr::FindDummies(CVehicle *vehicle, RwFrame *frame) {
   }
 
   if (!dummies.empty()) {
-    std::string_view nodeName = GetFrameNodeName(frame);
+    std::string_view nodeName = GetSafeFrameNodeName(frame);
     for (const auto &e : dummies) {
       e(vehicle, frame, nodeName);
     }

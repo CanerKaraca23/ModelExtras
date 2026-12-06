@@ -262,7 +262,8 @@ void IndicatorComponent::ProcessPointLights(CVehicle* pVeh, VehLightData& data) 
                 if (isDamaged || !LightManager::IsDummyAvailable(data, type) || !data.bLightStates[type]) return;
                 for (auto& e : data.dummies[type]) {
                     e->Update();
-                    RenderUtil::RegisterPointLight(&e->Get(), e->Get().corona.color, indRadius, true);
+                    const bool isSpotlight = (e->GetRef().corona.lightingType != eLightingMode::NonDirectional);
+                    RenderUtil::RegisterPointLight(&e->Get(), e->Get().corona.color, indRadius, isSpotlight);
                 }
             };
 

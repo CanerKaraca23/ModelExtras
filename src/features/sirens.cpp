@@ -52,10 +52,10 @@ bool Sirens::hkUsesSiren(std::function<hkUsesSirenFunc> originalCall, CVehicle* 
 	if (!ptr) return false;
 	if (!m_bEnabled) return originalCall(ptr);
 	auto &data = m_VehData.Get(ptr);
-	if (!data.bUsesSirenChecked)
+	if (!data.bUsesSirenChecked && ptr->m_pRwClump)
 	{
 		data.vehicle = ptr;
-		data.bUsesSiren = IsValidSirenVehicle(ptr->m_pRwClump ? (RwFrame *)ptr->m_pRwClump->object.parent : nullptr);
+		data.bUsesSiren = IsValidSirenVehicle(reinterpret_cast<RwFrame *>(ptr->m_pRwClump->object.parent));
 		data.bUsesSirenChecked = true;
 	}
 
@@ -594,7 +594,7 @@ VehicleSirenState::VehicleSirenState(std::string_view state, const nlohmann::jso
 		}
 	}
 
-	Validate = true;
+	Validate = !Materials.empty() || !Sound.empty();
 };
 
 VehicleSirenData::VehicleSirenData(const nlohmann::json &json)
@@ -638,6 +638,11 @@ VehicleSirenData::VehicleSirenData(const nlohmann::json &json)
 	{
 		for (nlohmann::json::const_iterator stateObject = states.begin(); stateObject != states.end(); ++stateObject)
 		{
+			if (stateObject.key() == "references" || stateObject.key() == "imvehft" || !stateObject.value().is_object())
+			{
+				continue;
+			}
+
 			VehicleSirenState *state = new VehicleSirenState(stateObject.key(), stateObject.value());
 
 			if (!state->Validate)
@@ -707,7 +712,7 @@ void Sirens::Parse(const nlohmann::json &data, int model)
 
 void Sirens::RegisterDummy(CVehicle *vehicle, RwFrame *frame, const std::string_view nodeName)
 {
-    if (!vehicle || !frame || !rwLinkListEmpty(&frame->objectList) || !modelData.contains(vehicle->m_nModelIndex)) return;
+    if (!vehicle || !frame || !modelData.contains(vehicle->m_nModelIndex)) return;
     auto &data = m_VehData.Get(vehicle);
     data.vehicle = vehicle;
     int id = Util::GetDigitsAfter(nodeName, "siren_").value_or(-1);
@@ -906,8 +911,10 @@ void Sirens::Init()
 
 			if (now - prev > 300.0f)
 			{
+				bool triggered = false;
 				if (Util::IsKeyPressed(g_nSirenKey))
 				{
+					triggered = true;
 					int model = vehicle->m_nModelIndex;
 
 					if (modelData.contains(model))
@@ -925,6 +932,7 @@ void Sirens::Init()
 
 				if (Util::IsKeyPressed(VK_R))
 				{
+					triggered = true;
 					int model = vehicle->m_nModelIndex;
 
 					if (modelData.contains(model))
@@ -963,7 +971,10 @@ void Sirens::Init()
 						}
 					}
 				}
-				prev = now;
+				if (triggered)
+				{
+					prev = now;
+				}
 			}
 			bool bCtrl = Util::IsKeyPressed(VK_CONTROL) || Util::IsKeyPressed(VK_LCONTROL) || Util::IsKeyPressed(VK_RCONTROL);
 
@@ -1116,7 +1127,11 @@ void Sirens::Init()
 		data.ActiveRotators.clear();
 
 		uint64_t time = static_cast<uint64_t>(CTimer::m_snTimeInMilliseconds);
-		VehicleSirenState* state = modelData[model]->States[data.GetCurrentState()];
+		int curState = data.GetCurrentState();
+		if (curState < 0 || static_cast<size_t>(curState) >= modelData[model]->States.size()) {
+			return;
+		}
+		VehicleSirenState* state = modelData[model]->States[curState];
 		if (data.SirenState == false && sirenState == true) {
 			data.SirenState = true;
 
@@ -1305,7 +1320,7 @@ void Sirens::hkRegisterCorona(unsigned int id, CEntity *attachTo, unsigned char 
 		popad
 	}
 
-	if (vehicle && modelData.contains(vehicle->m_nModelIndex))
+	if (m_bEnabled && vehicle && modelData.contains(vehicle->m_nModelIndex))
 	{
 		return;
 	}
@@ -1407,7 +1422,8 @@ void Sirens::EnableDummy(int id, VehicleDummy *dummy, CVehicle *vehicle, Vehicle
 		}
 		else
 		{
-			RenderUtil::RegisterShadow(vehicle, pDummyConfig->position, activeColor, dummyAngle, material->Shadow.Type, {material->Shadow.Size, material->Shadow.Size}, {material->Shadow.Offset, material->Shadow.Offset}, nullptr);
+			float shadowAngle = (material->Type == eLightingMode::Inversed) ? Util::NormalizeAngle(dummyAngle + 180.0f) : dummyAngle;
+			RenderUtil::RegisterShadow(vehicle, pDummyConfig->position, activeColor, shadowAngle, material->Shadow.Type, {material->Shadow.Size, material->Shadow.Size}, {0.0f, material->Shadow.Offset}, nullptr);
 		}
 	}
 };
@@ -1416,7 +1432,7 @@ void Sirens::ProcessPointLights(CVehicle *pVeh)
 {
 	extern bool gbLightPointLights;
 	extern bool gbSirenPointLights;
-	if (!gbLightPointLights || !gbSirenPointLights || !ModelInfoMgr::IsReady(pVeh) || pVeh->m_fHealth <= 0.0f)
+	if (!m_bEnabled || !gbLightPointLights || !gbSirenPointLights || !ModelInfoMgr::IsReady(pVeh) || pVeh->m_fHealth <= 0.0f)
 	{
 		return;
 	}
@@ -1432,13 +1448,18 @@ void Sirens::ProcessPointLights(CVehicle *pVeh)
 	{
 		auto &data = m_VehData.Get(pVeh);
 		data.vehicle = pVeh;
-		if (!data.GetSirenState())
+		if (!data.GetSirenState() && !data.Trailer)
 		{
 			return;
 		}
 
 		int model = pVeh->m_nModelIndex;
-		VehicleSirenState *state = modelData[model]->States[data.GetCurrentState()];
+		int curState = data.GetCurrentState();
+		if (curState < 0 || static_cast<size_t>(curState) >= modelData[model]->States.size())
+		{
+			return;
+		}
+		VehicleSirenState *state = modelData[model]->States[curState];
 		if (!state)
 		{
 			return;
@@ -1497,6 +1518,14 @@ void Sirens::ProcessPointLights(CVehicle *pVeh)
 					continue;
 				}
 
+				const CMatrix &vehMat = RenderUtil::GetVehicleBasisMatrix(pVeh);
+				if (mat.second->Type == eLightingMode::NonDirectional)
+				{
+					CVector plightPos = vehMat * cfg.position;
+					CPointLights::AddLight(PLTYPE_POINTLIGHT, plightPos, CVector(0.0f, 0.0f, 0.0f), sirenRadius, r, g, b, 0, false, nullptr);
+					continue;
+				}
+
 				float dummyAngle = Util::NormalizeAngle(cfg.rotation.angle + mat.second->Shadow.AngleOffset);
 				CVector localDir;
 
@@ -1507,7 +1536,7 @@ void Sirens::ProcessPointLights(CVehicle *pVeh)
 					float rad = static_cast<float>(Util::DegToRad(dummyAngle));
 					localDir = CVector(-sin(rad), cos(rad), -0.25f);
 				}
-				else if (mat.second->Type == eLightingMode::Directional || mat.second->Type == eLightingMode::Inversed)
+				else
 				{
 					if (mat.second->Type == eLightingMode::Inversed)
 					{
@@ -1516,23 +1545,13 @@ void Sirens::ProcessPointLights(CVehicle *pVeh)
 					float rad = static_cast<float>(Util::DegToRad(dummyAngle));
 					localDir = CVector(-sin(rad), cos(rad), -0.25f);
 				}
-				else
-				{
-					CVector localPos = cfg.position;
-					localDir = CVector(localPos.x, localPos.y, -0.25f);
-					if (localDir.x == 0.0f && localDir.y == 0.0f)
-					{
-						localDir = CVector(0.0f, 1.0f, -0.25f);
-					}
-				}
 				localDir.Normalize();
 
-				const CMatrix &vehMat = pVeh->GetMatrix();
 				CVector worldDir = vehMat.right * localDir.x + vehMat.up * localDir.y + vehMat.at * localDir.z;
 				worldDir.Normalize();
 
 				float pushDist = ((gbProperShadersDetected ? 0.05f : 0.45f) * LightsConfig::Get().fSirenPointLightOffsetMul) + mat.second->PointLight.Distance;
-				CVector plightPos = pVeh->TransformFromObjectSpace(cfg.position + localDir * pushDist);
+				CVector plightPos = vehMat * (cfg.position + localDir * pushDist);
 				CPointLights::AddLight(PLTYPE_SPOTLIGHT, plightPos, worldDir, sirenRadius, r, g, b, 0, false, nullptr);
 			}
 		}
