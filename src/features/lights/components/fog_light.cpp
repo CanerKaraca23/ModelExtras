@@ -44,19 +44,27 @@ void FogLightComponent::Process(CVehicle* pVeh, VehLightData& data) {
         bool isHeadlightsActive = CarUtil::AreLightsOn(pVeh);
         bool canToggleFogLight = !LightsConfig::Get().bFoglightTiedToHeadlight || isHeadlightsActive;
 
-        bool hasFogSupport = LightManager::IsMaterialAvailable(pVeh, {eMaterialType::FogLightLeft, eMaterialType::FogLightRight, eMaterialType::FogLightLed})
-                          || LightManager::IsDummyAvailable(data, {eMaterialType::FogLightLeft, eMaterialType::FogLightRight});
-
-        if (!hasFogSupport && DataMgr::Has(pVeh->m_nModelIndex)) {
-            const auto& j = DataMgr::Get(pVeh->m_nModelIndex);
-            if (j.contains("lights")) {
-                const auto& l = j["lights"];
-                if (l.contains("foglights") || l.contains("foglight") || l.contains("fogl") ||
-                    l.contains("foglight_l") || l.contains("foglight_r") || l.contains("fogl_l") || l.contains("fogl_r")) {
-                    hasFogSupport = true;
+        auto vehHasFogSupport = [](CVehicle* pTarget, VehLightData& targetData) {
+            if (LightManager::IsMaterialAvailable(pTarget, {eMaterialType::FogLightLeft, eMaterialType::FogLightRight, eMaterialType::FogLightLed}) ||
+                LightManager::IsDummyAvailable(targetData, {eMaterialType::FogLightLeft, eMaterialType::FogLightRight})) {
+                return true;
+            }
+            if (DataMgr::Has(pTarget->m_nModelIndex)) {
+                const auto& j = DataMgr::Get(pTarget->m_nModelIndex);
+                if (j.contains("lights")) {
+                    const auto& l = j["lights"];
+                    if (l.contains("foglights") || l.contains("foglight") || l.contains("fogl") ||
+                        l.contains("foglight_l") || l.contains("foglight_r") || l.contains("fogl_l") || l.contains("fogl_r")) {
+                        return true;
+                    }
                 }
             }
-        }
+            return false;
+        };
+
+        CVehicle* pTrailer = LightManager::GetAttachedTrailer(pVeh);
+        bool hasFogSupport = vehHasFogSupport(pVeh, data) ||
+                             (pTrailer && vehHasFogSupport(pTrailer, LightManager::m_VehData.Get(pTrailer)));
 
         if (InputMgr::IsKeyJustDown(LightsConfig::Get().nFogLightKey) && hasFogSupport && canToggleFogLight) {
             data.bFogLightsOn = !data.bFogLightsOn;
@@ -73,8 +81,8 @@ void FogLightComponent::Render(CVehicle* pControlVeh, CVehicle* pTowedVeh, VehLi
 
     if (!isFogLightOn || !shouldRenderFog) return;
     auto damage = LightDamageState::Get(pControlVeh);
-    LightManager::RenderLight(pControlVeh, data, eMaterialType::FogLightLeft, true, "foglight", 3.0f, false, damage.isHeadlightLeftOk);
-    LightManager::RenderLight(pControlVeh, data, eMaterialType::FogLightRight, true, "foglight", 3.0f, false, damage.isHeadlightRightOk);
+    LightManager::RenderLights(pControlVeh, pTowedVeh, data, eMaterialType::FogLightLeft, true, "foglight", 3.0f, false, damage.isHeadlightLeftOk);
+    LightManager::RenderLights(pControlVeh, pTowedVeh, data, eMaterialType::FogLightRight, true, "foglight", 3.0f, false, damage.isHeadlightRightOk);
 }
 
 void FogLightComponent::ProcessPointLights(CVehicle* pVeh, VehLightData& data) {

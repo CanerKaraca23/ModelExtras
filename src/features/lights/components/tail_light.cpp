@@ -103,7 +103,15 @@ void TailLightComponent::Render(CVehicle* pControlVeh, CVehicle* pTowedVeh, VehL
                 }
             };
 
-            if (indicatorOn) {
+            bool vehGlobalInd = indicatorOn;
+            if (vehGlobalInd && pVeh != pControlVeh) {
+                vehGlobalInd = !LightManager::IsMaterialAvailable(pVeh, INDICATOR_LIGHTS_TYPE) &&
+                               !LightManager::IsDummyAvailable(vData, INDICATOR_LIGHTS_TYPE) &&
+                               !LightManager::IsMaterialAvailable(pVeh, {eMaterialType::NABrakeLightLeft, eMaterialType::NABrakeLightRight}) &&
+                               !LightManager::IsDummyAvailable(vData, {eMaterialType::NABrakeLightLeft, eMaterialType::NABrakeLightRight});
+            }
+
+            if (vehGlobalInd) {
                 if (data.nIndicatorState == eIndicatorState::BothOn) {
                     tailLightsRender(leftOk && !BlinkerState::Get().bIndicatorsDelay, rightOk && !BlinkerState::Get().bIndicatorsDelay);
                 } else if (data.nIndicatorState == eIndicatorState::LeftOn) {
