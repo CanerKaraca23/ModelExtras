@@ -491,7 +491,7 @@ bool LightManager::IsIndicatorOn(CVehicle* pVeh) {
 }
 
 void LightManager::ProcessPointLights(CVehicle *pVeh) {
-    if (!LightsConfig::Get().gbLightPointLights || !ModelInfoMgr::IsReady(pVeh) || pVeh->m_fHealth <= 0.0f || pVeh->m_nVehicleSubClass == VEHICLE_BMX || pVeh->m_nVehicleSubClass == VEHICLE_TRAILER) {
+    if (!LightsConfig::Get().gbLightPointLights || !ModelInfoMgr::IsReady(pVeh) || pVeh->m_fHealth <= 0.0f || pVeh->m_nVehicleSubClass == VEHICLE_BMX || pVeh->m_nVehicleSubClass == VEHICLE_TRAILER || CModelInfo::IsTrailerModel(pVeh->m_nModelIndex)) {
         return;
     }
 
@@ -513,7 +513,15 @@ void LightManager::ProcessPointLights(CVehicle *pVeh) {
     CarUtil::SyncRwFrame(pVeh);
 
     for (const auto& comp : m_Components) {
-        comp->ProcessPointLights(pVeh, data);
+        comp->ProcessPointLights(pVeh, data, pVeh, data);
+    }
+
+    if (CVehicle* pTrailer = GetAttachedTrailer(pVeh); pTrailer && pTrailer->m_pRwClump && ModelInfoMgr::IsReady(pTrailer) && pTrailer->m_fHealth > 0.0f) {
+        CarUtil::SyncRwFrame(pTrailer);
+        VehLightData& trailerData = m_VehData.Get(pTrailer);
+        for (const auto& comp : m_Components) {
+            comp->ProcessPointLights(pVeh, data, pTrailer, trailerData);
+        }
     }
 }
 

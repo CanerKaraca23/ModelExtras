@@ -55,11 +55,11 @@ void DRLLightComponent::Render(CVehicle* pControlVeh, CVehicle* pTowedVeh, VehLi
     }
 }
 
-void DRLLightComponent::ProcessPointLights(CVehicle* pVeh, VehLightData& data) {
-    if (LightsConfig::Get().bLightsRequireEngine && Util::IsEngineOff(pVeh)) return;
+void DRLLightComponent::ProcessPointLights(CVehicle* pControlVeh, VehLightData& controlData, CVehicle* pTargetVeh, VehLightData& targetData) {
+    if (LightsConfig::Get().bLightsRequireEngine && Util::IsEngineOff(pControlVeh)) return;
     auto renderDRLPointLight = [&](eMaterialType type) {
-        if (!LightManager::IsDummyAvailable(data, type) || !data.bLightStates[type]) return;
-        for (auto& dummy : data.dummies[type]) {
+        if (!LightManager::IsDummyAvailable(targetData, type) || !targetData.bLightStates[type]) return;
+        for (auto& dummy : targetData.dummies[type]) {
             dummy->Update();
             const auto& c = dummy->GetRef();
             const bool isSpotlight = (c.corona.lightingType != eLightingMode::NonDirectional);

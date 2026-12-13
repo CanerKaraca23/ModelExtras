@@ -85,24 +85,24 @@ void FogLightComponent::Render(CVehicle* pControlVeh, CVehicle* pTowedVeh, VehLi
     LightManager::RenderLights(pControlVeh, pTowedVeh, data, eMaterialType::FogLightRight, true, "foglight", 3.0f, false, damage.isHeadlightRightOk);
 }
 
-void FogLightComponent::ProcessPointLights(CVehicle* pVeh, VehLightData& data) {
-    bool isHeadlightsOn = CarUtil::AreLightsOn(pVeh);
+void FogLightComponent::ProcessPointLights(CVehicle* pControlVeh, VehLightData& controlData, CVehicle* pTargetVeh, VehLightData& targetData) {
+    bool isHeadlightsOn = CarUtil::AreLightsOn(pControlVeh);
     bool isFoggy = Util::IsFoggy();
     bool shouldRenderFog = isFoggy || !LightsConfig::Get().bFoglightTiedToHeadlight || isHeadlightsOn;
-    bool isFogLightOn = (data.bFogLightsOn || isFoggy) && (!LightsConfig::Get().bFoglightTiedToHeadlight || !CarUtil::IsLightsForcedOff(pVeh));
+    bool isFogLightOn = (controlData.bFogLightsOn || isFoggy) && (!LightsConfig::Get().bFoglightTiedToHeadlight || !CarUtil::IsLightsForcedOff(pControlVeh));
 
     if (isFogLightOn && shouldRenderFog) {
         for (eMaterialType type : {eMaterialType::FogLightLeft, eMaterialType::FogLightRight}) {
-            if (!LightManager::IsDummyAvailable(data, type) || !data.bLightStates[type]) continue;
+            if (!LightManager::IsDummyAvailable(targetData, type) || !targetData.bLightStates[type]) continue;
 
             bool isLeft = (type == eMaterialType::FogLightLeft);
             eLights lightEnum = isLeft ? eLights::LIGHT_FRONT_LEFT : eLights::LIGHT_FRONT_RIGHT;
             ePanels wingEnum = isLeft ? ePanels::WING_FRONT_LEFT : ePanels::WING_FRONT_RIGHT;
-            if (Util::IsLightDamaged(pVeh, lightEnum) || Util::IsPanelDamaged(pVeh, wingEnum)) {
+            if (Util::IsLightDamaged(pTargetVeh, lightEnum) || Util::IsPanelDamaged(pTargetVeh, wingEnum)) {
                 continue;
             }
 
-            for (auto& e : data.dummies[type]) {
+            for (auto& e : targetData.dummies[type]) {
                 e->Update();
                 const bool isSpotlight = (e->GetRef().corona.lightingType != eLightingMode::NonDirectional);
                 RenderUtil::RegisterPointLight(&e->Get(), e->Get().corona.color, 8.5f, isSpotlight);
